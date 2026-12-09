@@ -1,0 +1,38 @@
+# `docker compose up -d --build`, then open http://localhost:8000.
+x-app: &app
+  build: .
+  image: color-extraction-tool:local
+  environment:
+    S3_ENDPOINT: minio:9000
+    S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+    S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin123}
+    REDIS_URL: redis://redis:6379/0
+  depends_on: [minio, redis]
+  restart: on-failure
+
+services:
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  worker:
+    <<: *app
+    command: color-extraction-tool worker
+
+  minio:
+    # minio/minio was removed from Docker Hub, so this is the Chainguard build.
+    # Pinned by digest because the free images only publish `latest`.
+    image: chainguard/minio:latest@sha256:b288eaa709ba2f799a39e9a8ceda71a08fabf90109b12c90badba9afff29485c
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin123}
+    volumes:
+      - minio-data:/data
+
+  redis:
+    image: redis:alpine
+
+volumes:
+  minio-data:
