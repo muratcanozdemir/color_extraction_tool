@@ -1,0 +1,24 @@
+site_name: color-extraction-tool
+repo_url: https://github.com/muratcanozdemir/color_extraction_tool
+theme:
+  name: material
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - HTTP API: http-api.md
+  - Configuration: configuration.md
+  - Python reference: reference.md
+  - Development: development.md
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_root_heading: true
+            heading_level: 3
+validation:
+  omitted_files: warn
+  unrecognized_links: warn
+  anchors: warn

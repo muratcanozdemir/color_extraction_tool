@@ -1,0 +1,122 @@
+name: CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --group docs
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - name: Docs build (strict, so broken links and references fail)
+        run: uv run --group docs mkdocs build --strict
+      - name: Versions agree
+        run: |
+          python3 - <<'PY'
+          import json, sys, tomllib
+          project = tomllib.load(open("pyproject.toml", "rb"))["project"]
+          lock = [p["version"] for p in tomllib.load(open("uv.lock", "rb"))["package"] if p["name"] == project["name"]]
+          released = json.load(open(".release-please-manifest.json")).get(".")
+          print(f"pyproject={project['version']} uv.lock={lock} manifest={released}")
+          ok = lock == [project["version"]] and released in (None, project["version"])
+          sys.exit(0 if ok else "versions disagree: let release-please bump them")
+          PY
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked
+      - run: uv run pytest
+
+  build:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv build
+      - name: Install the wheel in a clean venv and run it
+        run: |
+          uv venv /tmp/wheel-venv
+          VIRTUAL_ENV=/tmp/wheel-venv uv pip install dist/*.whl
+          /tmp/wheel-venv/bin/color-extraction-tool extract examples/minas-tirith.jpg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up -d --build
+      - name: Upload an image and wait for its colors
+        run: |
+          set -euo pipefail
+          timeout 90 bash -c 'until curl -sf localhost:8000/health; do sleep 2; done'
+          url=$(curl -sf -F file=@examples/minas-tirith.jpg localhost:8000/extract | jq -r .result_url)
+          timeout 90 bash -c "until curl -sf localhost:8000$url | grep -q '\"done\"'; do sleep 1; done"
+          curl -sf "localhost:8000$url"
+      - name: Logs
+        if: failure()
+        run: docker compose logs
+
+  release-please:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, stack]
+    runs-on: ubuntu-latest
+    concurrency: release-please
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+
+  publish:
+    if: needs.release-please.outputs.release_created == 'true'
+    needs: [release-please, build]
+    runs-on: ubuntu-latest
+    # PyPI Trusted Publishing (OIDC): no API token is stored. See docs/development.md.
+    environment:
+      name: pypi
+      url: https://pypi.org/project/color-extraction-tool/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Release tag must match the package version
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          version=$(ls dist/*.whl | sed -E 's/.*-([^-]+)-py3-none-any\.whl/\1/')
+          echo "tag=$TAG wheel=$version"
+          test "${TAG#v}" = "$version"
+      - uses: astral-sh/setup-uv@v7
+      - run: uv publish --trusted-publishing always dist/*

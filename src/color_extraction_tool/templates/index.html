@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Color Extraction Tool</title>
+</head>
+<body>
+    <h1>Color Extraction Tool</h1>
+    <form action="/extract" method="post" enctype="multipart/form-data">
+        <input type="file" name="file" accept="image/jpeg,image/png,image/webp" required>
+        <label>Colors <input type="number" name="n_colors" value="3" min="1" max="{{ max_colors }}"></label>
+        <button type="submit">Extract colors</button>
+    </form>
+</body>
+</html>
