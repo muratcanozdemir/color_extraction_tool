@@ -118,5 +118,5 @@ jobs:
           version=$(ls dist/*.whl | sed -E 's/.*-([^-]+)-py3-none-any\.whl/\1/')
           echo "tag=$TAG wheel=$version"
           test "${TAG#v}" = "$version"
-      - uses: astral-sh/setup-uv@v7
-      - run: uv publish --trusted-publishing always dist/*
+      # Trusted publishing, and uploads PyPI attestations (PEP 740) with each file
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
